@@ -228,6 +228,7 @@ results/<runId>/
   games.jsonl              # one GameRecord per line, streamed and flushed (crash-safe)
   summary.json             # machine-readable aggregates + score
   summary.md               # human-readable report (tables per matchup)
+  summary.html             # same report: sortable/filterable tables, deck links, glossary
   logs/forge.log           # everything Forge prints
   logs/games/game-NNNNNN.log   # full Forge game log per game, with --game-logs
 ```

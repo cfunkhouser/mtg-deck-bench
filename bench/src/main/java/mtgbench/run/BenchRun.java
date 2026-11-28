@@ -22,6 +22,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import mtgbench.config.BenchConfig;
 import mtgbench.deck.LoadedDeck;
 import mtgbench.engine.GameRunner;
+import mtgbench.report.DeckLinks;
+import mtgbench.report.HtmlReport;
 import mtgbench.report.Reports;
 import mtgbench.schedule.GameSpec;
 import mtgbench.schedule.Scheduler;
@@ -105,12 +107,14 @@ public final class BenchRun {
                 config.adaptive().maxGames(), finished, capped));
     }
 
-    /** Writes summary.json and summary.md for {@code records}. */
+    /** Writes summary.json, summary.md and summary.html for {@code records}. */
     public static Summary writeSummary(RunManifest manifest, Path dir, Collection<GameRecord> records)
             throws IOException {
         Summary summary = summarize(manifest, records);
         Reports.writeJson(dir.resolve("summary.json"), summary);
         Files.writeString(dir.resolve("summary.md"), Reports.table(summary, true));
+        Files.writeString(dir.resolve("summary.html"),
+                HtmlReport.render(summary, manifest, DeckLinks.forManifest(manifest, dir)));
         return summary;
     }
 
