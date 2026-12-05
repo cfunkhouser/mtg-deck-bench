@@ -98,6 +98,20 @@ rate with it in the opening hand, and how often the AI played it when it had it.
 with a clearly negative effect, is a candidate to swap out and re-test. These numbers are correlations, not proof:
 long games draw more cards.
 
+To find out whether a change to a deck helps, play both versions against the same opponents with `compare`:
+
+```bash
+mise run mtgbench -- compare -T examples/decks/mono-red-burn.txt -B my-burn-variant.txt \
+  -O examples/decks/mono-green-stompy.txt -O examples/decks/mono-white-humans.txt -n 100
+```
+
+Both decks play with the same seed, so their games pair up and much of the luck cancels out of the difference.
+The report (`compare.md`) gives the deck changes, the objective for A and B, and B − A with a 95% CI, then says
+whether B is better, worse or not clearly different. It also gives each matchup's win rates. `--objective` picks what to
+compare, higher is better: `score` (the default), `winrate`, `worst`, `mean`, `onplay`, `ondraw`, `rounds`, `winround`,
+`mulligans`, `timeouts`, `placement` (pod), `firstcast` (Commander), or a combination such as `'score - 2*rounds'`.
+`compare RUN_A RUN_B` compares two finished runs instead.
+
 Working with runs:
 
 ```bash

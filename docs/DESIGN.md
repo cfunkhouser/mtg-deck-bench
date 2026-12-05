@@ -236,6 +236,31 @@ about ±5 pp at w≈50%. Lopsided matchups need far fewer games (±5 pp at w≈9
 - **Report.** `summary.md`/`summary.json` say whether every matchup reached the target or which ones hit the
   cap first.
 
+### 4.5 Comparing two decks (`compare`)
+`compare` measures whether a change to a deck helps: deck A (the baseline) and deck B (the candidate) play the same
+opponents with the same settings, and the report gives an **objective** for each and **B − A** with a 95% bootstrap CI.
+
+- **Objective.** A weighted sum of metrics, higher is better: `score`, `winrate`, `worst`, `mean`, `onplay`, `ondraw`,
+  `rounds`, `winround`, `mulligans`, `timeouts`, `placement` (pod), `firstcast` (Commander), e.g. `score - 2*rounds`.
+  `Objective` computes them straight from game records (a test checks they match the summary), so a bootstrap can
+  evaluate thousands of resamples cheaply. Bootstrapping gives every metric an interval, not only win rates.
+- **Pairing.** When both runs use the same seed, game *i* of A and of B share their seed, seat and play/draw, and the
+  bootstrap resamples game ids, taking both games of each id, so shared luck cancels out of the difference. Only ids
+  recorded by both runs count. Otherwise (or with `--unpaired`) each run is resampled on its own. Games are always
+  resampled within each matchup (pod: the table), keeping every matchup's game count.
+- **Measured effect of pairing.** Burn against burn with 4 Searing Blaze swapped for 4 Play with Fire, 100 games
+  against each of two opponents on 8 threads: outcomes of paired games correlated at 0.55 (87% had the same result),
+  and the CI of B − A was ±4.75 points paired against ±7.5 unpaired, roughly 2.5× fewer games for the same
+  precision. Pairing works even in multi-threaded runs, which aren't reproducible game by game: the seed still
+  fixes most of each game's shuffle.
+- **Verdict.** "better" or "worse" when the interval of B − A excludes 0, else "unclear". The report also gives the
+  share of resamples in which B came out ahead, and per-matchup win-rate differences (each a 95% interval on its own).
+- **Two ways in.** `compare -T A -B B -O ...` plays both (every `run` option applies, one seed for both) into
+  `results/compare-<id>/{a,b}/`, two normal run directories, plus `compare.md` and `compare.json` with the deck
+  changes. `compare RUN_A RUN_B` compares two finished runs: they must share Forge version, mode, format, limits, AI
+  profile, opponents (by SHA-256) and weights. An opponent that is one of the compared decks is refused, since A and B
+  would then face different opponents.
+
 ## 5. Outputs
 
 ```
@@ -273,6 +298,8 @@ mtgbench resume results/<runId>              # play only the games missing from 
 mtgbench replay results/<runId> --game 137   # replay one game, print Forge's game log    ✅
 mtgbench report results/<runId>              # rebuild summary.md/json from games.jsonl     ✅
 mtgbench top [results/<runId>]               # live, top-like view of a run (sortable)     Phase 5 ✅
+mtgbench compare -T a.txt -B b.txt -O ... [--objective EXPR]   # paired A/B test of two decks  Phase 5 ✅
+mtgbench compare results/<runA> results/<runB>  # compare two finished runs                  Phase 5 ✅
 ```
 The target may also be an opponent (its mirror match). That opponent is named `NAME (mirror)`: deck
 names key the results, so two seats can't share one. Only a byte-for-byte copy of the target counts as its
@@ -527,8 +554,8 @@ Details and measurements: [phase0-findings.md](phase0-findings.md).
      Checked on real games: the opening hand is always 7 minus mulligans, draws match the target's draw steps, and
      a lands-only game gives the exact opening/draw/play counts.
    - Still to do: per-deck AI profiles and Bo3 with sideboarding.
-   - Deck optimization, built on the card statistics: an objective with bootstrap CIs over `games.jsonl`, a paired
-     `compare` of two decks on the same seeds, then an `optimize` loop of card swaps from a pool.
+   - **Deck comparison (`compare`). ✅ Done** (§4.5). Objectives with bootstrap CIs, paired by seed.
+   - Next: an `optimize` loop of card swaps from a pool, built on `compare` and the card statistics.
    - Commander variants such as Brawl and Oathbreaker, plus house rules (free first mulligan).
 
 ## 11. Risks and caveats
