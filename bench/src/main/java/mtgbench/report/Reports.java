@@ -234,7 +234,7 @@ public final class Reports {
         }
     }
 
-    private static String ordinal(int n) {
+    static String ordinal(int n) {
         return n + (n == 1 ? "st" : n == 2 ? "nd" : n == 3 ? "rd" : "th");
     }
 
@@ -271,7 +271,7 @@ public final class Reports {
         if (markdown) {
             details(s, sb);
         } else {
-            sb.append("More detail (mulligans, how games were won and lost, game length) is in summary.md.\n");
+            sb.append("More detail (mulligans, how games were won and lost, game length) is in summary.md and summary.html.\n");
         }
         if (markdown) {
             sb.append("\nAll games were played by Forge's AI on both sides. Results show how well Forge's AI pilots ")
@@ -326,7 +326,7 @@ public final class Reports {
         return "█".repeat(width) + " " + n;
     }
 
-    private static String reasonList(java.util.Map<String, Integer> reasons) {
+    static String reasonList(java.util.Map<String, Integer> reasons) {
         if (reasons.isEmpty()) {
             return "-";
         }
@@ -335,30 +335,30 @@ public final class Reports {
         return String.join(", ", parts);
     }
 
-    private static String rateWithN(Rate r) {
+    static String rateWithN(Rate r) {
         return r.rate() == null ? "-" : pctOf(r.rate()) + " (n=" + r.decided() + ")";
     }
 
-    private static String rateWithCi(Rate r) {
+    static String rateWithCi(Rate r) {
         if (r.rate() == null) {
             return "-";
         }
         return pctOf(r.rate()) + " [" + pctOf(r.ciLow()) + "–" + pctOf(r.ciHigh()) + "]";
     }
 
-    private static String pct(Rate r) {
+    static String pct(Rate r) {
         return r.rate() == null ? "-" : pctOf(r.rate());
     }
 
-    private static String pctOf(double v) {
+    static String pctOf(double v) {
         return String.format(Locale.ROOT, "%.1f%%", 100 * v);
     }
 
-    private static String fmt1(double v) {
+    static String fmt1(double v) {
         return String.format(Locale.ROOT, "%.1f", v);
     }
 
-    private static String fmt2(double v) {
+    static String fmt2(double v) {
         return String.format(Locale.ROOT, "%.2f", v);
     }
 }

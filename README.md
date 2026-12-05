@@ -88,14 +88,16 @@ come out. Collector's Editions and reprints with exactly the same cards are list
 Every card is checked against Forge's card database, and decks are checked for format legality
 (`--no-legality-check` skips that). Options can also come from a YAML file (`--config`, see DESIGN.md §3.2).
 
-Results go to `results/<runId>/`: `summary.md`, `summary.json`, one JSON line per game in
+Results go to `results/<runId>/`: `summary.md`, `summary.html` (the same report with sortable,
+filterable tables, deck links and a glossary), `summary.json`, one JSON line per game in
 `games.jsonl`, and the resolved config with deck hashes.
 
 Working with runs:
 
 ```bash
 mise run mtgbench -- resume results/<runId>            # finish an interrupted run
-mise run mtgbench -- report results/<runId>            # rebuild summary.md / summary.json
+mise run mtgbench -- report results/<runId>            # rebuild summary.md / .html / .json
+mise run mtgbench -- report results/*                  # the same for every run, older ones included
 mise run mtgbench -- replay results/<runId> --game 17  # replay one game and print Forge's game log
 ```
 
