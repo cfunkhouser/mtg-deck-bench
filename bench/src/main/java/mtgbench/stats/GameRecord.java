@@ -1,6 +1,7 @@
 package mtgbench.stats;
 
 import java.util.List;
+import java.util.SortedMap;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 
@@ -46,6 +47,9 @@ public record GameRecord(
      * @param eliminatedRound         3+ players: round in which this player lost
      * @param eliminatedBySeat        3+ players: seat that dealt this player the last damage, when they
      *                                lost to life or commander damage
+     * @param cards                   target deck only: how each card of the deck was used, by card name; cards
+     *                                that never left the library are absent, and so are commanders. Null in
+     *                                records written before card tracking existed
      */
     public record PlayerRecord(int seat, String deck, boolean target, boolean onPlay, int mulligans,
                                Integer finalLife, String lossReason,
@@ -54,7 +58,17 @@ public record GameRecord(
                                @JsonInclude(JsonInclude.Include.NON_NULL) Integer commanderDamageTaken,
                                @JsonInclude(JsonInclude.Include.NON_NULL) Integer placement,
                                @JsonInclude(JsonInclude.Include.NON_NULL) Integer eliminatedRound,
-                               @JsonInclude(JsonInclude.Include.NON_NULL) Integer eliminatedBySeat) {
+                               @JsonInclude(JsonInclude.Include.NON_NULL) Integer eliminatedBySeat,
+                               @JsonInclude(JsonInclude.Include.NON_NULL) SortedMap<String, CardUse> cards) {
+
+        /** Without card tracking (opponents, and records from before it existed). */
+        public PlayerRecord(int seat, String deck, boolean target, boolean onPlay, int mulligans,
+                            Integer finalLife, String lossReason, Integer commanderCasts,
+                            Integer firstCommanderCastRound, Integer commanderDamageTaken, Integer placement,
+                            Integer eliminatedRound, Integer eliminatedBySeat) {
+            this(seat, deck, target, onPlay, mulligans, finalLife, lossReason, commanderCasts, firstCommanderCastRound,
+                    commanderDamageTaken, placement, eliminatedRound, eliminatedBySeat, null);
+        }
 
         /** Constructed games: no commander fields. */
         public PlayerRecord(int seat, String deck, boolean target, boolean onPlay, int mulligans,
@@ -68,6 +82,21 @@ public record GameRecord(
                             Integer commanderCasts, Integer firstCommanderCastRound, Integer commanderDamageTaken) {
             this(seat, deck, target, onPlay, mulligans, finalLife, lossReason, commanderCasts, firstCommanderCastRound,
                     commanderDamageTaken, null, null, null);
+        }
+    }
+
+    /**
+     * How one card of the target deck was used in a game, counting copies.
+     *
+     * @param opening copies in the opening hand that was kept (after mulligans)
+     * @param drawn   copies put into hand from the library after the game began: draws, and also tutors that
+     *                put a card into hand
+     * @param played  times a copy was cast as a spell or played as a land, from any zone
+     */
+    public record CardUse(int opening, int drawn, int played) {
+        /** Whether a copy was in hand at some point: in the opening hand or drawn later. */
+        public boolean inHand() {
+            return opening + drawn > 0;
         }
     }
 

@@ -92,6 +92,12 @@ Results go to `results/<runId>/`: `summary.md`, `summary.html` (the same report 
 filterable tables, deck links and a glossary), `summary.json`, one JSON line per game in
 `games.jsonl`, and the resolved config with deck hashes.
 
+The summaries end with a **Cards** table for the target deck: for each card, how often it was in hand (opening hand
+or drawn), the win rate with and without it in hand and the difference (the in-hand effect, with a 95% CI), the win
+rate with it in the opening hand, and how often the AI played it when it had it. A card the AI rarely plays, or one
+with a clearly negative effect, is a candidate to swap out and re-test. These numbers are correlations, not proof:
+long games draw more cards.
+
 Working with runs:
 
 ```bash

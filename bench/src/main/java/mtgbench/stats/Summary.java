@@ -31,7 +31,15 @@ public record Summary(
         double errorRate,
         List<MatchupSummary> matchups,
         @JsonInclude(JsonInclude.Include.NON_NULL) PodSummary pod,
-        @JsonInclude(JsonInclude.Include.NON_NULL) AdaptiveSummary adaptive) {
+        @JsonInclude(JsonInclude.Include.NON_NULL) AdaptiveSummary adaptive,
+        @JsonInclude(JsonInclude.Include.NON_NULL) List<CardSummary> cards) {
+
+    public Summary(String runId, String target, int gamesPlayed, Rate overall, Double score, Double scoreCiHalfWidth,
+                   Double unweightedMean, String worstMatchup, double timeoutRate, double errorRate,
+                   List<MatchupSummary> matchups, PodSummary pod, AdaptiveSummary adaptive) {
+        this(runId, target, gamesPlayed, overall, score, scoreCiHalfWidth, unweightedMean, worstMatchup, timeoutRate,
+                errorRate, matchups, pod, adaptive, null);
+    }
 
     public Summary(String runId, String target, int gamesPlayed, Rate overall, Double score, Double scoreCiHalfWidth,
                    Double unweightedMean, String worstMatchup, double timeoutRate, double errorRate,
@@ -51,8 +59,37 @@ public record Summary(
     /** The same summary with an adaptive-run section. */
     public Summary withAdaptive(AdaptiveSummary a) {
         return new Summary(runId, target, gamesPlayed, overall, score, scoreCiHalfWidth, unweightedMean, worstMatchup,
-                timeoutRate, errorRate, matchups, pod, a);
+                timeoutRate, errorRate, matchups, pod, a, cards);
     }
+
+    /** The same summary with a per-card section. */
+    public Summary withCards(List<CardSummary> c) {
+        return new Summary(runId, target, gamesPlayed, overall, score, scoreCiHalfWidth, unweightedMean, worstMatchup,
+                timeoutRate, errorRate, matchups, pod, adaptive, c);
+    }
+
+    /**
+     * How the target did in decided games depending on whether one card of its deck was in hand, over all games
+     * of the run pooled (every matchup, or the whole table). Like 17lands' "games in hand" statistics.
+     *
+     * <p>These are correlations, not causes: long games draw more cards, so cards look better or worse in hand
+     * partly because of the kind of game they show up in. Use them to choose which changes to test, not as
+     * the test.
+     *
+     * @param name          the card
+     * @param gamesInHand   decided games where a copy was in the opening hand or drawn
+     * @param inHandShare   gamesInHand over decided games
+     * @param inHand        target win rate in those games
+     * @param notInHand     target win rate in the other decided games
+     * @param inHandEffect  inHand − notInHand, as a fraction (0.05 = 5 percentage points); null unless both exist
+     * @param inHandEffectCi half-width of the 95% CI of inHandEffect (normal approximation)
+     * @param openingHand   target win rate in games where a copy was in the kept opening hand
+     * @param playedShare   share of gamesInHand where a copy was cast or played as a land
+     * @param playsPerGame  casts and land plays per decided game, over all decided games
+     */
+    public record CardSummary(String name, int gamesInHand, double inHandShare, Rate inHand, Rate notInHand,
+                              Double inHandEffect, Double inHandEffectCi, Rate openingHand, Double playedShare,
+                              double playsPerGame) {}
 
     /**
      * How an adaptive run ({@code --target-ci}) stopped.

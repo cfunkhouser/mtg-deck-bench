@@ -123,7 +123,9 @@ several seconds to tens of seconds per game, rather than 0.1–0.3 s. Plan sampl
   "seed": 884213377,
   "players": [
     {"seat": 0, "deck": "mono-red-aggro", "isTarget": true,  "onPlay": true,
-     "mulligans": 0, "finalLife": 3, "lossReason": null, "eliminatedTurn": null},
+     "mulligans": 0, "finalLife": 3, "lossReason": null, "eliminatedTurn": null,
+     "cards": {"Lightning Bolt": {"opening": 1, "drawn": 1, "played": 2},
+               "Mountain": {"opening": 3, "drawn": 1, "played": 3}}},
     {"seat": 1, "deck": "azorius-control", "isTarget": false, "onPlay": false,
      "mulligans": 1, "finalLife": 0, "lossReason": "LIFE", "eliminatedTurn": 6}
   ],
@@ -175,6 +177,20 @@ output: /data/results
   - how often T casts its commander, casts per game, and the average round of the first cast. These come
     from `Player.getTotalCommanderCast()`, checked at each turn start. Per player, the game record also
     keeps the most commander damage taken from any one commander.
+
+### 4.1a Cards (target deck)
+Each game records, for the target only, how every card of its deck was used (`cards` in §3.1): copies in the kept
+opening hand, copies put into hand from the library later (draws and tutors), and casts plus land plays. Cards that
+never left the library are absent; commanders are left out (the Commander figures cover them). `GameRunner` reads the
+opening hand when the first turn begins, after mulligans and opening-hand actions, then follows Forge's zone-change,
+cast and land-played events, matching cards by id (kept across zone changes; tokens and spell copies get new ids).
+
+The summary pools every matchup (or the whole table) and gives per card, over decided games: games with the card in
+hand and their share; win rate in hand and not in hand, with Wilson CIs; the **in-hand effect**, the difference in
+percentage points with a normal-approximation 95% CI (like 17lands' "improvement when drawn"); win rate with it in the
+opening hand; how often it was played when in hand; plays per game. These are correlations, not causes (long games
+draw more cards), meant to choose which deck changes to test. They are the first step toward deck optimization.
+Records from before card tracking have no `cards`, and their reports have no card section.
 
 ### 4.2 Overall gauntlet score
 ```
@@ -507,7 +523,12 @@ Details and measurements: [phase0-findings.md](phase0-findings.md).
        it prints snapshots, like `top -b`.
      - Checked in a real pseudo-terminal against a live run: each sort key and its reverse, scrolling, `q`,
        and the terminal restored afterwards.
-   - Still to do: per-deck AI profiles, an HTML report, and Bo3 with sideboarding.
+   - **Card statistics. ✅ Done** (§4.1a). A `Cards` section in `summary.md`, `summary.html` and `summary.json`.
+     Checked on real games: the opening hand is always 7 minus mulligans, draws match the target's draw steps, and
+     a lands-only game gives the exact opening/draw/play counts.
+   - Still to do: per-deck AI profiles and Bo3 with sideboarding.
+   - Deck optimization, built on the card statistics: an objective with bootstrap CIs over `games.jsonl`, a paired
+     `compare` of two decks on the same seeds, then an `optimize` loop of card swaps from a pool.
    - Commander variants such as Brawl and Oathbreaker, plus house rules (free first mulligan).
 
 ## 11. Risks and caveats

@@ -286,6 +286,35 @@ public final class HtmlReport {
                 histogram(m, open);
             }
             sb.append("</div>\n");
+            cards();
+        }
+
+        private void cards() {
+            if (s.cards() == null || s.cards().isEmpty()) {
+                return;
+            }
+            sb.append("<h2 id=\"cards\">Cards</h2>\n<p>The ").append(term("target", "target")).append("'s ")
+              .append(term("winrate", "win rate")).append(" in ").append(term("decided", "decided games"))
+              .append(" depending on whether a card was ").append(term("inhand", "in its hand")).append(", over all ")
+              .append(s.pod() == null ? "matchups" : "games").append(" pooled. These are correlations, not causes: ")
+              .append("long games draw more cards. Use them to choose which changes to test. Sorted by ")
+              .append(term("effect", "in-hand effect")).append(", lowest first.</p>\n");
+            List<Col> cols = List.of(Col.text("Card", "inhand"), Col.num("In hand", "inhand"),
+                    Col.num("Win rate in hand [95% CI]", "inhand"), Col.num("Not in hand", "inhand"),
+                    Col.num("In-hand effect (pp)", "effect"), Col.num("Opening hand", "opening"),
+                    Col.num("Played when in hand", "played"), Col.num("Plays/game", "plays"));
+            List<List<Cell>> rows = new ArrayList<>();
+            for (Summary.CardSummary c : Reports.cardsByEffect(s.cards())) {
+                rows.add(List.of(Cell.text(esc(c.name())),
+                        new Cell(c.gamesInHand() + " (" + pctOf(c.inHandShare()) + ")", (double) c.gamesInHand()),
+                        rateCell(c.inHand()),
+                        rateNCell(c.notInHand()),
+                        new Cell(esc(Reports.effect(c)), c.inHandEffect() == null ? null : 100 * c.inHandEffect()),
+                        rateNCell(c.openingHand()),
+                        share(c.playedShare()),
+                        new Cell(fmt2(c.playsPerGame()), c.playsPerGame())));
+            }
+            table("Cards", cols, rows, "In hand sorts by games; effects by percentage points.");
         }
 
         private void histogram(MatchupSummary m, boolean open) {
@@ -475,6 +504,26 @@ public final class HtmlReport {
                         + "Recasting a commander after it died or was exiled costs {2} more each time.");
                 def("firstcast", "First cast (round)", "Average round of the target's first commander cast, over the "
                         + "games where it cast it at all.");
+            }
+            if (s.cards() != null && !s.cards().isEmpty()) {
+                def("inhand", "In hand", "A card was in hand in a game if a copy was in the opening hand the target "
+                        + "kept, or was put into its hand from its library later (drawn, or found by a tutor). “In hand” "
+                        + "counts those decided games, with their share of all decided games; the next two columns are "
+                        + "the target's win rate in those games and in the rest. Cards that never left the library in "
+                        + "any game are not listed" + (commander ? ", and neither are commanders" : "") + ".");
+                def("effect", "In-hand effect", "Win rate with the card in hand minus win rate without it, in "
+                        + "percentage points, with its 95% CI half-width (normal approximation). It shows how the card "
+                        + "goes with winning, not how much it causes it: cards drawn in long games, lands, and cards "
+                        + "that are drawn when already ahead are all skewed by the kind of game they appear in. A low "
+                        + "effect makes a card a candidate to test cutting; an effect whose CI includes 0 shows no "
+                        + "difference at all. Cards in hand in every game, or in none, have no effect.");
+                def("opening", "Opening hand", "The target's win rate in games where a copy of the card was in the "
+                        + "opening hand it kept (after any mulligans).");
+                def("played", "Played when in hand", "Share of the games with the card in hand in which the target "
+                        + "cast a copy or played it as a land. A card often held but rarely played is one the AI can't "
+                        + "use well, or that waits for conditions that rarely come up.");
+                def("plays", "Plays/game", "Casts and land plays of the card per decided game, over all decided games, "
+                        + "from any zone (flashback and the like included).");
             }
             if (s.adaptive() != null) {
                 def("adaptive", "Adaptive game count", "Instead of a fixed number of games, the run played in stages, "

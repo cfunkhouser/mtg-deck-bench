@@ -106,6 +106,32 @@ class GameRunnerTest {
     }
 
     @Test
+    void tracksHowTheTargetUsedItsCards() {
+        // 3 rounds, target on the play: it draws on turns 3 and 5 and plays a land on turns 1, 3 and 5; the game
+        // stops when turn 7 begins.
+        GameRecord g = runner(landsOnly, 3, 120).play(Scheduler.gauntlet(1, 1, 1).get(0));
+        GameRecord.PlayerRecord t = g.targetPlayer();
+        assertTrue(t.onPlay(), g.toString());
+        GameRecord.CardUse forest = t.cards().get("Forest");
+        assertEquals(java.util.Set.of("Forest"), t.cards().keySet());
+        assertEquals(7 - t.mulligans(), forest.opening(), g.toString());
+        assertEquals(2, forest.drawn(), g.toString());
+        assertEquals(3, forest.played(), g.toString());
+        assertNull(g.players().get(1).cards(), "only the target's cards are tracked");
+
+        GameRunner r = runner(aggro, 20, 120);
+        for (GameSpec spec : Scheduler.gauntlet(1, 6, 5)) {
+            GameRecord a = r.play(spec);
+            GameRecord.PlayerRecord at = a.targetPlayer();
+            int opening = at.cards().values().stream().mapToInt(GameRecord.CardUse::opening).sum();
+            assertEquals(7 - at.mulligans(), opening, "London mulligan keeps 7 minus mulligans: " + a);
+            int lands = at.cards().getOrDefault("Mountain", new GameRecord.CardUse(0, 0, 0)).played();
+            int targetTurns = at.onPlay() ? (a.turns() + 1) / 2 : a.turns() / 2;
+            assertTrue(lands <= targetTurns, "at most one land a turn: " + a);
+        }
+    }
+
+    @Test
     void naturalEndByDecking() {
         GameRecord g = runner(landsOnly, 1000, 120).play(Scheduler.gauntlet(1, 1, 1).get(0));
         assertTrue(g.outcome().equals(GameRecord.WIN) || g.outcome().equals(GameRecord.LOSS), g.toString());
