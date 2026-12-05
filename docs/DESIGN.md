@@ -123,7 +123,9 @@ several seconds to tens of seconds per game, rather than 0.1–0.3 s. Plan sampl
   "seed": 884213377,
   "players": [
     {"seat": 0, "deck": "mono-red-aggro", "isTarget": true,  "onPlay": true,
-     "mulligans": 0, "finalLife": 3, "lossReason": null, "eliminatedTurn": null},
+     "mulligans": 0, "finalLife": 3, "lossReason": null, "eliminatedTurn": null,
+     "cards": {"Lightning Bolt": {"opening": 1, "drawn": 1, "played": 2},
+               "Mountain": {"opening": 3, "drawn": 1, "played": 3}}},
     {"seat": 1, "deck": "azorius-control", "isTarget": false, "onPlay": false,
      "mulligans": 1, "finalLife": 0, "lossReason": "LIFE", "eliminatedTurn": 6}
   ],
@@ -176,6 +178,20 @@ output: /data/results
     from `Player.getTotalCommanderCast()`, checked at each turn start. Per player, the game record also
     keeps the most commander damage taken from any one commander.
 
+### 4.1a Cards (target deck)
+Each game records, for the target only, how every card of its deck was used (`cards` in §3.1): copies in the kept
+opening hand, copies put into hand from the library later (draws and tutors), and casts plus land plays. Cards that
+never left the library are absent; commanders are left out (the Commander figures cover them). `GameRunner` reads the
+opening hand when the first turn begins, after mulligans and opening-hand actions, then follows Forge's zone-change,
+cast and land-played events, matching cards by id (kept across zone changes; tokens and spell copies get new ids).
+
+The summary pools every matchup (or the whole table) and gives per card, over decided games: games with the card in
+hand and their share; win rate in hand and not in hand, with Wilson CIs; the **in-hand effect**, the difference in
+percentage points with a normal-approximation 95% CI (like 17lands' "improvement when drawn"); win rate with it in the
+opening hand; how often it was played when in hand; plays per game. These are correlations, not causes (long games
+draw more cards), meant to choose which deck changes to test. They are the first step toward deck optimization.
+Records from before card tracking have no `cards`, and their reports have no card section.
+
 ### 4.2 Overall gauntlet score
 ```
 Score = 100 × Σᵢ ωᵢ · wᵢ        ωᵢ = weightᵢ / Σ weight   (equal weights by default)
@@ -220,6 +236,65 @@ about ±5 pp at w≈50%. Lopsided matchups need far fewer games (±5 pp at w≈9
 - **Report.** `summary.md`/`summary.json` say whether every matchup reached the target or which ones hit the
   cap first.
 
+### 4.5 Comparing two decks (`compare`)
+`compare` measures whether a change to a deck helps: deck A (the baseline) and deck B (the candidate) play the same
+opponents with the same settings, and the report gives an **objective** for each and **B − A** with a 95% bootstrap CI.
+
+- **Objective.** A weighted sum of metrics, higher is better: `score`, `winrate`, `worst`, `mean`, `onplay`, `ondraw`,
+  `rounds`, `winround`, `mulligans`, `timeouts`, `placement` (pod), `firstcast` (Commander), e.g. `score - 2*rounds`.
+  `Objective` computes them straight from game records (a test checks they match the summary), so a bootstrap can
+  evaluate thousands of resamples cheaply. Bootstrapping gives every metric an interval, not only win rates.
+- **Pairing.** When both runs use the same seed, game *i* of A and of B share their seed, seat and play/draw, and the
+  bootstrap resamples game ids, taking both games of each id, so shared luck cancels out of the difference. Only ids
+  recorded by both runs count. Otherwise (or with `--unpaired`) each run is resampled on its own. Games are always
+  resampled within each matchup (pod: the table), keeping every matchup's game count.
+- **Measured effect of pairing.** Burn against burn with 4 Searing Blaze swapped for 4 Play with Fire, 100 games
+  against each of two opponents on 8 threads: outcomes of paired games correlated at 0.55 (87% had the same result),
+  and the CI of B − A was ±4.75 points paired against ±7.5 unpaired, roughly 2.5× fewer games for the same
+  precision. Pairing works even in multi-threaded runs, which aren't reproducible game by game: the seed still
+  fixes most of each game's shuffle.
+- **Verdict.** "better" or "worse" when the interval of B − A excludes 0, else "unclear". The report also gives the
+  share of resamples in which B came out ahead, and per-matchup win-rate differences (each a 95% interval on its own).
+- **Two ways in.** `compare -T A -B B -O ...` plays both (every `run` option applies, one seed for both) into
+  `results/compare-<id>/{a,b}/`, two normal run directories, plus `compare.md` and `compare.json` with the deck
+  changes. `compare RUN_A RUN_B` compares two finished runs: they must share Forge version, mode, format, limits, AI
+  profile, opponents (by SHA-256) and weights. An opponent that is one of the compared decks is refused, since A and B
+  would then face different opponents.
+
+### 4.6 Optimizing a deck (`optimize`)
+`optimize` improves a deck by greedy local search over card swaps, deciding every step with the paired comparison of
+§4.5 and proposing steps from the card statistics of §4.1a.
+
+- **Moves.** A swap takes `--copies` copies of one main-deck card out (2 in constructed, 1 in Commander) and puts as
+  many of another in. Cards to take out are the incumbent's weakest by in-hand effect, then by how rarely they were
+  played when in hand; cards with no effect (in hand every game, like basic lands) come last. Cards to put in are the
+  pool's in file order (`--pool`, default the sideboard), then more copies of the deck's own cards. Pairs are tried
+  in order of combined rank. `--lock` keeps cards in; commanders never move. Each candidate is written to `decks/` as
+  a text list and loaded back with `DeckLoader`, so legality (copy limits, colour identity, banned list) is checked
+  the same way as for any deck, and an illegal candidate is skipped.
+- **Iteration.** The incumbent plays a full evaluation (`-n` games per matchup) on a **fresh seed** for every
+  iteration, so no accepted change is judged on games an earlier decision saw. Up to `--candidates` swaps are then
+  **raced** on the same seed, paired with the incumbent's games: stages of a quarter, a half and all of `-n`. Because the
+  schedule's ids and seeds don't depend on the game count (§2.1), a stage is the same run directory with more games.
+  After an early stage, candidates clearly worse are dropped and the better half by estimate goes on; only the last
+  stage can accept, and it accepts the best candidate whose interval of B − A, Bonferroni-corrected for the number
+  of candidates, is above 0. Early stages can only drop candidates, so they don't raise the false-acceptance rate.
+  An accepted swap's reverse is never tried again; swaps raced against an incumbent aren't raced against it again.
+- **Stopping.** After `--iterations`, after `--patience` iterations in a row without an accepted swap, or when no
+  untried swap is left.
+- **Confirmation.** If anything was accepted, the start and the final deck play on another fresh seed, compared at
+  plain 95%. The search chose swaps that looked good, and a finalist's games include the ones that picked it, so the
+  confirmation is the unbiased estimate of the whole change.
+- **Files.** `results/optimize-<id>/`: `optimize.yaml` (settings, for resume), every evaluation as a normal run
+  directory (`i01/incumbent`, `i01/c1`, ..., `confirm/a`, `confirm/b`), `decks/` (candidates), `optimize.jsonl` (one
+  line per iteration), `optimize.md`, `optimize.json` and `best.txt`, the final deck.
+- **Resume.** The search is a deterministic function of the recorded games: `optimize --resume DIR` replays the same
+  decisions from what is on disk and plays only missing games.
+- **Power.** Swaps of a few cards usually move win rates by a few points, so they need hundreds of paired games
+  per matchup to be seen. With `-n 100` most swaps end "no clear difference"; `-n 200` to `400` is a better start.
+  The `OptimizerTest` simulation checks the logic itself: it finds a planted good swap, accepts nothing when no swap
+  matters, skips illegal candidates and keeps locked cards.
+
 ## 5. Outputs
 
 ```
@@ -257,6 +332,10 @@ mtgbench resume results/<runId>              # play only the games missing from 
 mtgbench replay results/<runId> --game 137   # replay one game, print Forge's game log    ✅
 mtgbench report results/<runId>              # rebuild summary.md/json from games.jsonl     ✅
 mtgbench top [results/<runId>]               # live, top-like view of a run (sortable)     Phase 5 ✅
+mtgbench compare -T a.txt -B b.txt -O ... [--objective EXPR]   # paired A/B test of two decks  Phase 5 ✅
+mtgbench compare results/<runA> results/<runB>  # compare two finished runs                  Phase 5 ✅
+mtgbench optimize -T deck.txt -O ... [--pool cards.txt] [--objective EXPR]  # improve a deck   Phase 5 ✅
+mtgbench optimize --resume results/optimize-<id>                              # continue one    Phase 5 ✅
 ```
 The target may also be an opponent (its mirror match). That opponent is named `NAME (mirror)`: deck
 names key the results, so two seats can't share one. Only a byte-for-byte copy of the target counts as its
@@ -507,7 +586,14 @@ Details and measurements: [phase0-findings.md](phase0-findings.md).
        it prints snapshots, like `top -b`.
      - Checked in a real pseudo-terminal against a live run: each sort key and its reverse, scrolling, `q`,
        and the terminal restored afterwards.
-   - Still to do: per-deck AI profiles, an HTML report, and Bo3 with sideboarding.
+   - **Card statistics. ✅ Done** (§4.1a). A `Cards` section in `summary.md`, `summary.html` and `summary.json`.
+     Checked on real games: the opening hand is always 7 minus mulligans, draws match the target's draw steps, and
+     a lands-only game gives the exact opening/draw/play counts.
+   - Still to do: per-deck AI profiles and Bo3 with sideboarding.
+   - **Deck comparison (`compare`). ✅ Done** (§4.5). Objectives with bootstrap CIs, paired by seed.
+   - **Deck optimization (`optimize`). ✅ Done** (§4.6). Greedy swaps, raced and paired, with a confirmation.
+   - Possible next steps for optimization: holdout opponents used only in the confirmation; swaps that change the
+     land count; multi-card moves; running candidates of a stage side by side across machines.
    - Commander variants such as Brawl and Oathbreaker, plus house rules (free first mulligan).
 
 ## 11. Risks and caveats

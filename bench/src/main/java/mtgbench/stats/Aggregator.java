@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.Predicate;
 
 import mtgbench.stats.Summary.CommanderStats;
@@ -72,7 +73,7 @@ public final class Aggregator {
                 worst,
                 n == 0 ? 0 : (double) count(games, GameRecord.TIMEOUT) / n,
                 n == 0 ? 0 : (double) count(games, GameRecord.ERROR) / n,
-                matchups);
+                matchups).withCards(cards(games));
     }
 
     /**
@@ -132,7 +133,53 @@ public final class Aggregator {
         return new Summary(runId, target, n, share, score, half, null, null,
                 n == 0 ? 0 : (double) count(all, GameRecord.TIMEOUT) / n,
                 n == 0 ? 0 : (double) count(all, GameRecord.ERROR) / n,
-                List.of(table), pod);
+                List.of(table), pod).withCards(cards(all));
+    }
+
+    /**
+     * Per-card statistics over the decided games whose target record has card tracking. Null when none has it
+     * (runs recorded before card tracking existed). Sorted by card name.
+     */
+    public static List<Summary.CardSummary> cards(Collection<GameRecord> games) {
+        List<GameRecord> tracked = games.stream().filter(Aggregator::decided)
+                .filter(g -> g.targetPlayer().cards() != null).toList();
+        if (tracked.isEmpty()) {
+            return null;
+        }
+        TreeSet<String> names = new TreeSet<>();
+        tracked.forEach(g -> names.addAll(g.targetPlayer().cards().keySet()));
+        List<Summary.CardSummary> out = new ArrayList<>();
+        for (String name : names) {
+            Rate inHand = rate(tracked, g -> use(g, name) != null && use(g, name).inHand());
+            Rate notInHand = rate(tracked, g -> use(g, name) == null || !use(g, name).inHand());
+            Rate opening = rate(tracked, g -> use(g, name) != null && use(g, name).opening() > 0);
+            int playedInHand = 0, plays = 0;
+            for (GameRecord g : tracked) {
+                GameRecord.CardUse u = use(g, name);
+                if (u == null) {
+                    continue;
+                }
+                plays += u.played();
+                if (u.inHand() && u.played() > 0) {
+                    playedInHand++;
+                }
+            }
+            Double effect = null, effectCi = null;
+            if (inHand.rate() != null && notInHand.rate() != null) {
+                double p1 = inHand.rate(), p2 = notInHand.rate();
+                effect = p1 - p2;
+                effectCi = Z95 * Math.sqrt(p1 * (1 - p1) / inHand.decided() + p2 * (1 - p2) / notInHand.decided());
+            }
+            out.add(new Summary.CardSummary(name, inHand.decided(), (double) inHand.decided() / tracked.size(),
+                    inHand, notInHand, effect, effectCi, opening,
+                    inHand.decided() > 0 ? (double) playedInHand / inHand.decided() : null,
+                    (double) plays / tracked.size()));
+        }
+        return out;
+    }
+
+    private static GameRecord.CardUse use(GameRecord g, String card) {
+        return g.targetPlayer().cards().get(card);
     }
 
     /** Round in which a game ended: Forge turns spread over the players at the table. */

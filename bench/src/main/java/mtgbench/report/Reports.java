@@ -271,7 +271,7 @@ public final class Reports {
         if (markdown) {
             details(s, sb);
         } else {
-            sb.append("More detail (mulligans, how games were won and lost, game length) is in summary.md and summary.html.\n");
+            sb.append("More detail (mulligans, how games were won and lost, game length, cards) is in summary.md and summary.html.\n");
         }
         if (markdown) {
             sb.append("\nAll games were played by Forge's AI on both sides. Results show how well Forge's AI pilots ")
@@ -316,6 +316,46 @@ public final class Reports {
             }
             sb.append("```\n");
         }
+        cardsSection(s, sb);
+    }
+
+    /**
+     * Cards of the target deck, ordered by in-hand effect, lowest first, so the cards most worth testing a cut
+     * of come first. Cards in hand in every game (or none) have no effect and come last.
+     */
+    public static List<Summary.CardSummary> cardsByEffect(List<Summary.CardSummary> cards) {
+        List<Summary.CardSummary> sorted = new ArrayList<>(cards);
+        sorted.sort(java.util.Comparator.comparing(Summary.CardSummary::inHandEffect,
+                java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()))
+                .thenComparing(Summary.CardSummary::name));
+        return sorted;
+    }
+
+    private static void cardsSection(Summary s, StringBuilder sb) {
+        if (s.cards() == null || s.cards().isEmpty()) {
+            return;
+        }
+        sb.append("\n## Cards\n\nThe target's win rate in decided games depending on whether a card was in its hand ")
+          .append("(opening hand or drawn), over all ").append(s.pod() == null ? "matchups" : "games").append(" pooled. ")
+          .append("These are correlations, not causes: long games draw more cards. Use them to pick changes to test. ")
+          .append("Lowest in-hand effect first.\n\n")
+          .append("| Card | In hand | Win rate in hand | Not in hand | In-hand effect (pp, 95% CI) | Opening hand | ")
+          .append("Played when in hand | Plays/game |\n|---|---|---|---|---|---|---|---|\n");
+        for (Summary.CardSummary c : cardsByEffect(s.cards())) {
+            sb.append("| ").append(c.name()).append(" | ").append(c.gamesInHand()).append(" (").append(pctOf(c.inHandShare()))
+              .append(") | ").append(rateWithN(c.inHand())).append(" | ").append(rateWithN(c.notInHand())).append(" | ")
+              .append(effect(c)).append(" | ").append(rateWithN(c.openingHand())).append(" | ")
+              .append(c.playedShare() == null ? "-" : pctOf(c.playedShare())).append(" | ")
+              .append(fmt2(c.playsPerGame())).append(" |\n");
+        }
+    }
+
+    /** "+12.3 ± 8.1", in percentage points, or "-" when a card was in hand in every game or none. */
+    static String effect(Summary.CardSummary c) {
+        if (c.inHandEffect() == null) {
+            return "-";
+        }
+        return String.format(Locale.ROOT, "%+.1f ± %.1f", 100 * c.inHandEffect(), 100 * c.inHandEffectCi());
     }
 
     private static String bar(int n, int max) {

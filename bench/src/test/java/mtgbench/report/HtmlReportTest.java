@@ -143,6 +143,34 @@ class HtmlReportTest {
         assertTrue(html.contains("id=\"g-reason-milled\""), "loss reasons that appear are explained");
         assertTrue(html.contains("id=\"g-flag\""), "the A matchup is flagged (1 timeout of 11)");
         assertFalse(html.contains("id=\"g-podscore\""), "pod-only terms are left out of a gauntlet report");
+        assertFalse(html.contains("id=\"cards\""), "no card section without card tracking");
+    }
+
+    @Test
+    void cardSectionIsEscapedAndExplained() {
+        RunManifest m = manifest();
+        List<GameRecord> g = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            boolean win = i % 2 == 0;
+            java.util.SortedMap<String, GameRecord.CardUse> cards = new java.util.TreeMap<>();
+            cards.put("Forest", new GameRecord.CardUse(3, 1, 2));
+            if (win || i == 1) {
+                cards.put("Fire <i>", new GameRecord.CardUse(0, 1, 1));
+            }
+            g.add(new GameRecord("r", i, "gauntlet", "commander", 0, "T vs A", 0, List.of(
+                    new PlayerRecord(0, "T", true, i % 2 == 0, 0, 20, win ? null : "LifeReachedZero", 1, 3, 0,
+                            null, null, null, cards),
+                    new PlayerRecord(1, "A <b>", false, i % 2 == 1, 0, 0, win ? "LifeReachedZero" : null, 1, 3, 0)),
+                    win ? 0 : 1, win ? GameRecord.WIN : GameRecord.LOSS, null, 18, 100, "x", null));
+        }
+        Summary s = Aggregator.gauntlet("run-1", "T", m.opponentNames(), m.opponentWeights(), g);
+        String html = HtmlReport.render(s, m, Map.of());
+        assertTrue(html.contains("<h2 id=\"cards\">Cards</h2>"), "card section");
+        assertTrue(html.contains("Fire &lt;i&gt;"), "card names are escaped");
+        assertFalse(html.contains("Fire <i>"));
+        assertTrue(html.contains("+75.0 ± "), "in-hand effect: won 3 of 4 with it in hand, 0 of 2 without");
+        assertTrue(html.contains("id=\"g-effect\""));
+        assertEveryTermExplained(html);
     }
 
     @Test

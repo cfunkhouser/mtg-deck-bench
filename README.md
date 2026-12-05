@@ -92,6 +92,42 @@ Results go to `results/<runId>/`: `summary.md`, `summary.html` (the same report 
 filterable tables, deck links and a glossary), `summary.json`, one JSON line per game in
 `games.jsonl`, and the resolved config with deck hashes.
 
+The summaries end with a **Cards** table for the target deck: for each card, how often it was in hand (opening hand
+or drawn), the win rate with and without it in hand and the difference (the in-hand effect, with a 95% CI), the win
+rate with it in the opening hand, and how often the AI played it when it had it. A card the AI rarely plays, or one
+with a clearly negative effect, is a candidate to swap out and re-test. These numbers are correlations, not proof:
+long games draw more cards.
+
+To find out whether a change to a deck helps, play both versions against the same opponents with `compare`:
+
+```bash
+mise run mtgbench -- compare -T examples/decks/mono-red-burn.txt -B my-burn-variant.txt \
+  -O examples/decks/mono-green-stompy.txt -O examples/decks/mono-white-humans.txt -n 100
+```
+
+Both decks play with the same seed, so their games pair up and much of the luck cancels out of the difference.
+The report (`compare.md`) gives the deck changes, the objective for A and B, and B − A with a 95% CI, then says
+whether B is better, worse or not clearly different. It also gives each matchup's win rates. `--objective` picks what to
+compare, higher is better: `score` (the default), `winrate`, `worst`, `mean`, `onplay`, `ondraw`, `rounds`, `winround`,
+`mulligans`, `timeouts`, `placement` (pod), `firstcast` (Commander), or a combination such as `'score - 2*rounds'`.
+`compare RUN_A RUN_B` compares two finished runs instead.
+
+To let mtgbench search for a better list, give it the cards it may add (a deck list; its order is your
+preference) and let `optimize` swap them in:
+
+```bash
+mise run mtgbench -- optimize -T examples/decks/mono-red-burn.txt --pool my-pool.txt \
+  -O examples/decks/mono-green-stompy.txt -O examples/decks/mono-white-humans.txt -n 200
+```
+
+Each iteration plays the best deck so far on a fresh seed, then races a few swaps against it on the same seed. The
+card statistics pick which cards to try taking out (`--copies` at a time: 2 in constructed, 1 in Commander). A swap is
+kept only when its interval shows it is better, corrected for the number of swaps raced. If anything was kept, a
+final confirmation plays the result against the starting deck on another fresh seed. `optimize.md` tells the whole
+story, and `best.txt` is the final deck. `--lock CARD` keeps a card in, `--objective` works as in `compare`, and
+`--resume results/optimize-<id>` continues an interrupted search. Small swaps change win rates by a few points, so
+use at least `-n 200`. The search finds the list Forge's AI plays best, which may not be the best list for you.
+
 Working with runs:
 
 ```bash

@@ -9,6 +9,8 @@ import java.util.EnumSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -23,11 +25,16 @@ import forge.game.GameLogEntry;
 import forge.game.GameOutcome;
 import forge.game.GameRules;
 import forge.game.Match;
+import forge.game.card.Card;
+import forge.game.event.GameEventCardChangeZone;
+import forge.game.event.GameEventLandPlayed;
 import forge.game.event.GameEventPlayerDamaged;
+import forge.game.event.GameEventSpellAbilityCast;
 import forge.game.event.GameEventTurnBegan;
 import forge.game.player.Player;
 import forge.game.player.PlayerStatistics;
 import forge.game.player.RegisteredPlayer;
+import forge.game.zone.ZoneType;
 import mtgbench.config.Format;
 import mtgbench.deck.LoadedDeck;
 import mtgbench.schedule.GameSpec;
@@ -121,9 +128,11 @@ public final class GameRunner {
             int[] lastTurn = {0};
             boolean[] turnCapped = {false};
             Tracker tracker = new Tracker(g, seats);
+            CardTracker cards = new CardTracker(g, seats.get(spec.targetSeat()));
             g.subscribeToEvents(new Object() {
                 @Subscribe
                 public void onTurn(GameEventTurnBegan e) {
+                    cards.noteTurnBegan();
                     // Casts and eliminations since the last check happened during the turn that just ended.
                     tracker.noteTurnEnded(e.turnNumber() - 1);
                     lastTurn[0] = e.turnNumber();
@@ -136,6 +145,21 @@ public final class GameRunner {
                 @Subscribe
                 public void onDamage(GameEventPlayerDamaged e) {
                     tracker.noteDamage(e);
+                }
+
+                @Subscribe
+                public void onZoneChange(GameEventCardChangeZone e) {
+                    cards.noteZoneChange(e);
+                }
+
+                @Subscribe
+                public void onCast(GameEventSpellAbilityCast e) {
+                    cards.noteCast(e);
+                }
+
+                @Subscribe
+                public void onLand(GameEventLandPlayed e) {
+                    cards.noteLand(e);
                 }
             });
 
@@ -157,7 +181,7 @@ public final class GameRunner {
 
             tracker.noteTurnEnded(lastTurn[0]);
             String stopReason = timedOut.get() != null ? "timeout" : turnCapped[0] ? "turnCap" : null;
-            return record(spec, g, seats, stopReason, lastTurn[0], null, start, tracker);
+            return record(spec, g, seats, stopReason, lastTurn[0], null, start, tracker, cards.result());
         } catch (Throwable t) {
             if (game != null && !game.isGameOver()) {
                 try {
@@ -167,7 +191,7 @@ public final class GameRunner {
                 }
             }
             String msg = t.getClass().getSimpleName() + (t.getMessage() != null ? ": " + t.getMessage() : "");
-            return record(spec, game, seats, null, 0, msg, start, null);
+            return record(spec, game, seats, null, 0, msg, start, null, null);
         } finally {
             if (game != null) {
                 writeGameLog(spec, game);
@@ -177,7 +201,8 @@ public final class GameRunner {
     }
 
     private GameRecord record(GameSpec spec, Game game, List<RegisteredPlayer> seats, String stopReason,
-                              int lastTurn, String error, long start, Tracker tracker) {
+                              int lastTurn, String error, long start, Tracker tracker,
+                              SortedMap<String, GameRecord.CardUse> targetCards) {
         GameOutcome out = game != null ? game.getOutcome() : null;
         Map<RegisteredPlayer, Player> inGame = new IdentityHashMap<>();
         if (game != null) {
@@ -255,7 +280,8 @@ public final class GameRunner {
             players.add(new PlayerRecord(seat, decks.get(deckIndex).name(), deckIndex == 0,
                     seat == startedSeat, ps != null ? ps.getMulliganCount() : 0,
                     p != null ? p.getLife() : null, drawn ? null : lossReason, casts, firstCast, cmdDamage,
-                    placement[seat], eliminatedRound, eliminatedBy));
+                    placement[seat], eliminatedRound, eliminatedBy,
+                    seat == spec.targetSeat() ? targetCards : null));
         }
 
         String outcome;
@@ -350,6 +376,101 @@ public final class GameRunner {
             if (target != null && source != null && !target.equals(source)) {
                 lastDamagedBy[target] = source;
             }
+        }
+    }
+
+    /**
+     * How the target deck's cards were used, gathered from Forge's events on the game thread. Cards are
+     * known by id, which Forge keeps when a card changes zones; tokens and copies of spells get new ids and
+     * are therefore never counted. The opening hand is read when the first turn begins: mulligans and
+     * opening-hand actions (Leylines and the like) are over by then, so every card of the target's that is
+     * no longer in the library was in the hand it kept. Commanders start in the command zone and are left
+     * out: the Commander section of the report covers them.
+     */
+    private static final class CardTracker {
+        /** Where the cards of a deck can be when the first turn begins; not the command zone or its relatives. */
+        private static final EnumSet<ZoneType> DECK_CARD_ZONES = EnumSet.of(ZoneType.Library, ZoneType.Hand,
+                ZoneType.Battlefield, ZoneType.Graveyard, ZoneType.Exile);
+        private final Game game;
+        private final RegisteredPlayer target;
+        private int targetId = -1;
+        /** The target's deck cards by id, filled when the first turn begins. */
+        private final Map<Integer, String> names = new java.util.HashMap<>();
+        private final SortedMap<String, int[]> uses = new TreeMap<>();
+        private boolean started;
+
+        CardTracker(Game game, RegisteredPlayer target) {
+            this.game = game;
+            this.target = target;
+        }
+
+        void noteTurnBegan() {
+            if (started) {
+                return;
+            }
+            started = true;
+            Player p = findPlayer(game, target);
+            if (p == null) {
+                return;
+            }
+            targetId = p.getId();
+            for (Card c : game.getCardsInGame()) {
+                if (c.getOwner() != p || c.isToken() || c.getPaperCard() == null || c.getZone() == null
+                        || !DECK_CARD_ZONES.contains(c.getZone().getZoneType()) || p.getCommanders().contains(c)) {
+                    continue;
+                }
+                String name = c.getPaperCard().getName();
+                names.put(c.getId(), name);
+                if (!c.isInZone(ZoneType.Library)) {
+                    counts(name)[0]++;
+                }
+            }
+        }
+
+        void noteZoneChange(GameEventCardChangeZone e) {
+            if (!started || e.card() == null || e.from() == null || e.to() == null
+                    || e.from().zoneType() != ZoneType.Library || e.to().zoneType() != ZoneType.Hand) {
+                return;
+            }
+            String name = names.get(e.card().getId());
+            if (name != null) {
+                counts(name)[1]++;
+            }
+        }
+
+        void noteCast(GameEventSpellAbilityCast e) {
+            if (!started || e.sa() == null || !e.sa().isSpell() || e.sa().getHostCard() == null || e.si() == null
+                    || e.si().getActivatingPlayer() == null || e.si().getActivatingPlayer().getId() != targetId) {
+                return;
+            }
+            String name = names.get(e.sa().getHostCard().getId());
+            if (name != null) {
+                counts(name)[2]++;
+            }
+        }
+
+        void noteLand(GameEventLandPlayed e) {
+            if (!started || e.player() == null || e.land() == null || e.player().getId() != targetId) {
+                return;
+            }
+            String name = names.get(e.land().getId());
+            if (name != null) {
+                counts(name)[2]++;
+            }
+        }
+
+        private int[] counts(String name) {
+            return uses.computeIfAbsent(name, k -> new int[3]);
+        }
+
+        /** Null if the game never reached its first turn. */
+        SortedMap<String, GameRecord.CardUse> result() {
+            if (!started) {
+                return null;
+            }
+            SortedMap<String, GameRecord.CardUse> out = new TreeMap<>();
+            uses.forEach((name, n) -> out.put(name, new GameRecord.CardUse(n[0], n[1], n[2])));
+            return out;
         }
     }
 

@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
 import org.junit.jupiter.api.Test;
 
@@ -212,5 +214,63 @@ class AggregatorTest {
         String open = mtgbench.report.Reports.table(
                 s.withAdaptive(new Summary.AdaptiveSummary(0.05, 480, false, List.of())), false);
         assertTrue(open.contains("unfinished"), open);
+    }
+
+    private static GameRecord withCards(String outcome, Map<String, GameRecord.CardUse> cards) {
+        List<PlayerRecord> players = List.of(
+                new PlayerRecord(0, "T", true, true, 0, 20, null, null, null, null, null, null, null,
+                        cards == null ? null : new TreeMap<>(cards)),
+                new PlayerRecord(1, "B", false, false, 0, 20, null));
+        return new GameRecord("r", nextId++, "gauntlet", "constructed", 0, "T vs B", 0, players,
+                null, outcome, null, 10, 100, "x", null);
+    }
+
+    @Test
+    void cardStatsCompareGamesWithAndWithoutTheCardInHand() {
+        GameRecord.CardUse opening = new GameRecord.CardUse(1, 0, 1);
+        GameRecord.CardUse drawnNotPlayed = new GameRecord.CardUse(0, 2, 0);
+        GameRecord.CardUse playedFromLibrary = new GameRecord.CardUse(0, 0, 1); // e.g. cascade: never in hand
+        List<GameRecord> g = List.of(
+                withCards(GameRecord.WIN, Map.of("Bolt", opening, "Land", opening)),
+                withCards(GameRecord.WIN, Map.of("Bolt", drawnNotPlayed, "Land", opening)),
+                withCards(GameRecord.LOSS, Map.of("Land", opening, "Ooze", playedFromLibrary)),
+                withCards(GameRecord.DRAW, Map.of("Land", opening)),
+                withCards(GameRecord.TIMEOUT, Map.of("Bolt", opening, "Land", opening)), // not decided: ignored
+                withCards(GameRecord.LOSS, null)); // not tracked (older record): ignored
+
+        Summary s = Aggregator.gauntlet("r", "T", List.of("B"), List.of(1.0), g);
+        assertEquals(List.of("Bolt", "Land", "Ooze"), s.cards().stream().map(Summary.CardSummary::name).toList());
+
+        Summary.CardSummary bolt = s.cards().get(0);
+        assertEquals(2, bolt.gamesInHand());
+        assertEquals(0.5, bolt.inHandShare(), 1e-9, "2 of the 4 tracked decided games");
+        assertEquals(1.0, bolt.inHand().rate(), 1e-9);
+        assertEquals(0.25, bolt.notInHand().rate(), 1e-9, "a loss and a draw");
+        assertEquals(0.75, bolt.inHandEffect(), 1e-9);
+        assertTrue(bolt.inHandEffectCi() > 0);
+        assertEquals(1, bolt.openingHand().decided());
+        assertEquals(0.5, bolt.playedShare(), 1e-9, "played in one of its two games in hand");
+        assertEquals(0.25, bolt.playsPerGame(), 1e-9);
+
+        Summary.CardSummary land = s.cards().get(1);
+        assertEquals(4, land.gamesInHand());
+        assertNull(land.inHandEffect(), "in hand every game: nothing to compare with");
+        assertEquals(0, land.notInHand().decided());
+
+        Summary.CardSummary ooze = s.cards().get(2);
+        assertEquals(0, ooze.gamesInHand());
+        assertNull(ooze.playedShare());
+        assertEquals(0.25, ooze.playsPerGame(), 1e-9);
+
+        String md = mtgbench.report.Reports.table(s, true);
+        assertTrue(md.indexOf("| Land |") > md.indexOf("| Bolt |"), "cards without an effect come last: " + md);
+        assertTrue(md.contains("+75.0 ± "), md);
+    }
+
+    @Test
+    void noCardSectionForRecordsWithoutCardTracking() {
+        Summary s = Aggregator.gauntlet("r", "T", List.of("B0"), List.of(1.0), games(0, 3, 2, 0, 0, 0));
+        assertNull(s.cards());
+        assertFalse(mtgbench.report.Reports.table(s, true).contains("## Cards"));
     }
 }

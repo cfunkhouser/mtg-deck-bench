@@ -131,6 +131,18 @@ public record BenchConfig(
                 newThreads, output, checkLegality, maxErrorRate, gameLogs, shard, adaptive);
     }
 
+    /** The same config with another target deck (compare plays two targets against the same opponents). */
+    public BenchConfig withTarget(Path newTarget) {
+        return new BenchConfig(mode, format, games, new DeckRef(newTarget, 1.0), opponents, aiProfile, maxRounds,
+                gameTimeoutSec, seed, threads, output, checkLegality, maxErrorRate, gameLogs, shard, adaptive);
+    }
+
+    /** The same config with another seed and game count (optimize plays stages on fresh seeds). */
+    public BenchConfig withSeedAndGames(long newSeed, int newGames) {
+        return new BenchConfig(mode, format, newGames, target, opponents, aiProfile, maxRounds, gameTimeoutSec,
+                newSeed, threads, output, checkLegality, maxErrorRate, gameLogs, shard, adaptive);
+    }
+
     /** The same config without the shard (a merged run covers every shard). */
     public BenchConfig withoutShard(Path newOutput) {
         return new BenchConfig(mode, format, games, target, opponents, aiProfile, maxRounds, gameTimeoutSec, seed,

@@ -30,7 +30,7 @@ import picocli.CommandLine.Model.CommandSpec;
 
 @Command(name = "run", mixinStandardHelpOptions = true,
         description = "Play the target deck against each opponent deck and report win rates and a benchmark score.")
-public final class RunCommand implements Callable<Integer> {
+public class RunCommand implements Callable<Integer> {
     @Spec
     CommandSpec spec;
 
