@@ -137,6 +137,12 @@ public record BenchConfig(
                 gameTimeoutSec, seed, threads, output, checkLegality, maxErrorRate, gameLogs, shard, adaptive);
     }
 
+    /** The same config with another seed and game count (optimize plays stages on fresh seeds). */
+    public BenchConfig withSeedAndGames(long newSeed, int newGames) {
+        return new BenchConfig(mode, format, newGames, target, opponents, aiProfile, maxRounds, gameTimeoutSec,
+                newSeed, threads, output, checkLegality, maxErrorRate, gameLogs, shard, adaptive);
+    }
+
     /** The same config without the shard (a merged run covers every shard). */
     public BenchConfig withoutShard(Path newOutput) {
         return new BenchConfig(mode, format, games, target, opponents, aiProfile, maxRounds, gameTimeoutSec, seed,

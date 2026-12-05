@@ -66,15 +66,29 @@ public final class Comparison {
     public static Result compare(Objective objective, Objective.Context ctx, List<String> opponentNames,
                                  Collection<GameRecord> a, Collection<GameRecord> b, boolean paired, int resamples,
                                  long seed) {
+        return compare(objective, ctx, opponentNames, a, b, paired, resamples, seed, 0.95);
+    }
+
+    /**
+     * @param confidence the intervals' coverage, e.g. 0.95; the verdict uses the same intervals, so a stricter
+     *                   level (for many comparisons at once) makes "better" and "worse" harder to reach
+     */
+    public static Result compare(Objective objective, Objective.Context ctx, List<String> opponentNames,
+                                 Collection<GameRecord> a, Collection<GameRecord> b, boolean paired, int resamples,
+                                 long seed, double confidence) {
+        if (!(confidence > 0 && confidence < 1)) {
+            throw new IllegalArgumentException("confidence must be between 0 and 1");
+        }
+        double tail = (1 - confidence) / 2;
         Strata strata = paired ? Strata.paired(ctx, a, b) : Strata.unpaired(ctx, a, b);
-        Boot all = bootstrap(objective, ctx, strata, resamples, new SplittableRandom(seed));
+        Boot all = bootstrap(objective, ctx, strata, resamples, new SplittableRandom(seed), tail);
 
         List<MatchupDiff> matchups = new ArrayList<>();
         if (!ctx.pod()) {
             Objective winrate = Objective.parse("winrate");
             for (int m = 0; m < opponentNames.size(); m++) {
                 Strata one = strata.only(m);
-                Boot r = bootstrap(winrate, ctx, one, resamples, new SplittableRandom(seed + 1 + m));
+                Boot r = bootstrap(winrate, ctx, one, resamples, new SplittableRandom(seed + 1 + m), tail);
                 matchups.add(new MatchupDiff(m, opponentNames.get(m), r.a, r.b, r.diff, r.verdict()));
             }
         }
@@ -110,7 +124,7 @@ public final class Comparison {
     }
 
     private static Boot bootstrap(Objective objective, Objective.Context ctx, Strata strata, int resamples,
-                                  SplittableRandom rnd) {
+                                  SplittableRandom rnd, double tail) {
         Double va = objective.evaluate(ctx, flatten(strata.a)), vb = objective.evaluate(ctx, flatten(strata.b));
         if (va == null || vb == null) {
             return new Boot(va == null ? Estimate.NONE : new Estimate(va, null, null),
@@ -156,13 +170,14 @@ public final class Comparison {
             return new Boot(new Estimate(va, null, null), new Estimate(vb, null, null),
                     new Estimate(vb - va, null, null), null, undefined);
         }
-        return new Boot(interval(va, as, n), interval(vb, bs, n), interval(vb - va, ds, n), ahead / n, undefined);
+        return new Boot(interval(va, as, n, tail), interval(vb, bs, n, tail), interval(vb - va, ds, n, tail),
+                ahead / n, undefined);
     }
 
-    private static Estimate interval(double value, double[] samples, int n) {
+    private static Estimate interval(double value, double[] samples, int n, double tail) {
         double[] s = Arrays.copyOf(samples, n);
         Arrays.sort(s);
-        return new Estimate(value, percentile(s, 0.025), percentile(s, 0.975));
+        return new Estimate(value, percentile(s, tail), percentile(s, 1 - tail));
     }
 
     /** Linear interpolation between order statistics. */

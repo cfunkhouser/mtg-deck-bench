@@ -112,6 +112,22 @@ compare, higher is better: `score` (the default), `winrate`, `worst`, `mean`, `o
 `mulligans`, `timeouts`, `placement` (pod), `firstcast` (Commander), or a combination such as `'score - 2*rounds'`.
 `compare RUN_A RUN_B` compares two finished runs instead.
 
+To let mtgbench search for a better list, give it the cards it may add (a deck list; its order is your
+preference) and let `optimize` swap them in:
+
+```bash
+mise run mtgbench -- optimize -T examples/decks/mono-red-burn.txt --pool my-pool.txt \
+  -O examples/decks/mono-green-stompy.txt -O examples/decks/mono-white-humans.txt -n 200
+```
+
+Each iteration plays the best deck so far on a fresh seed, then races a few swaps against it on the same seed. The
+card statistics pick which cards to try taking out (`--copies` at a time: 2 in constructed, 1 in Commander). A swap is
+kept only when its interval shows it is better, corrected for the number of swaps raced. If anything was kept, a
+final confirmation plays the result against the starting deck on another fresh seed. `optimize.md` tells the whole
+story, and `best.txt` is the final deck. `--lock CARD` keeps a card in, `--objective` works as in `compare`, and
+`--resume results/optimize-<id>` continues an interrupted search. Small swaps change win rates by a few points, so
+use at least `-n 200`. The search finds the list Forge's AI plays best, which may not be the best list for you.
+
 Working with runs:
 
 ```bash

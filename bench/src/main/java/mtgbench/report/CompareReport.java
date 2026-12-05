@@ -87,7 +87,7 @@ public final class CompareReport {
     }
 
     /** "54.2 [50.1–58.3]", signed for differences. */
-    static String est(Estimate e, boolean signed) {
+    public static String est(Estimate e, boolean signed) {
         if (e == null || e.value() == null) {
             return "-";
         }

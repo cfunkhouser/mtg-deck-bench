@@ -261,6 +261,40 @@ opponents with the same settings, and the report gives an **objective** for each
   profile, opponents (by SHA-256) and weights. An opponent that is one of the compared decks is refused, since A and B
   would then face different opponents.
 
+### 4.6 Optimizing a deck (`optimize`)
+`optimize` improves a deck by greedy local search over card swaps, deciding every step with the paired comparison of
+§4.5 and proposing steps from the card statistics of §4.1a.
+
+- **Moves.** A swap takes `--copies` copies of one main-deck card out (2 in constructed, 1 in Commander) and puts as
+  many of another in. Cards to take out are the incumbent's weakest by in-hand effect, then by how rarely they were
+  played when in hand; cards with no effect (in hand every game, like basic lands) come last. Cards to put in are the
+  pool's in file order (`--pool`, default the sideboard), then more copies of the deck's own cards. Pairs are tried
+  in order of combined rank. `--lock` keeps cards in; commanders never move. Each candidate is written to `decks/` as
+  a text list and loaded back with `DeckLoader`, so legality (copy limits, colour identity, banned list) is checked
+  the same way as for any deck, and an illegal candidate is skipped.
+- **Iteration.** The incumbent plays a full evaluation (`-n` games per matchup) on a **fresh seed** for every
+  iteration, so no accepted change is judged on games an earlier decision saw. Up to `--candidates` swaps are then
+  **raced** on the same seed, paired with the incumbent's games: stages of a quarter, a half and all of `-n`. Because the
+  schedule's ids and seeds don't depend on the game count (§2.1), a stage is the same run directory with more games.
+  After an early stage, candidates clearly worse are dropped and the better half by estimate goes on; only the last
+  stage can accept, and it accepts the best candidate whose interval of B − A, Bonferroni-corrected for the number
+  of candidates, is above 0. Early stages can only drop candidates, so they don't raise the false-acceptance rate.
+  An accepted swap's reverse is never tried again; swaps raced against an incumbent aren't raced against it again.
+- **Stopping.** After `--iterations`, after `--patience` iterations in a row without an accepted swap, or when no
+  untried swap is left.
+- **Confirmation.** If anything was accepted, the start and the final deck play on another fresh seed, compared at
+  plain 95%. The search chose swaps that looked good, and a finalist's games include the ones that picked it, so the
+  confirmation is the unbiased estimate of the whole change.
+- **Files.** `results/optimize-<id>/`: `optimize.yaml` (settings, for resume), every evaluation as a normal run
+  directory (`i01/incumbent`, `i01/c1`, ..., `confirm/a`, `confirm/b`), `decks/` (candidates), `optimize.jsonl` (one
+  line per iteration), `optimize.md`, `optimize.json` and `best.txt`, the final deck.
+- **Resume.** The search is a deterministic function of the recorded games: `optimize --resume DIR` replays the same
+  decisions from what is on disk and plays only missing games.
+- **Power.** Swaps of a few cards usually move win rates by a few points, so they need hundreds of paired games
+  per matchup to be seen. With `-n 100` most swaps end "no clear difference"; `-n 200` to `400` is a better start.
+  The `OptimizerTest` simulation checks the logic itself: it finds a planted good swap, accepts nothing when no swap
+  matters, skips illegal candidates and keeps locked cards.
+
 ## 5. Outputs
 
 ```
@@ -300,6 +334,8 @@ mtgbench report results/<runId>              # rebuild summary.md/json from game
 mtgbench top [results/<runId>]               # live, top-like view of a run (sortable)     Phase 5 ✅
 mtgbench compare -T a.txt -B b.txt -O ... [--objective EXPR]   # paired A/B test of two decks  Phase 5 ✅
 mtgbench compare results/<runA> results/<runB>  # compare two finished runs                  Phase 5 ✅
+mtgbench optimize -T deck.txt -O ... [--pool cards.txt] [--objective EXPR]  # improve a deck   Phase 5 ✅
+mtgbench optimize --resume results/optimize-<id>                              # continue one    Phase 5 ✅
 ```
 The target may also be an opponent (its mirror match). That opponent is named `NAME (mirror)`: deck
 names key the results, so two seats can't share one. Only a byte-for-byte copy of the target counts as its
@@ -555,7 +591,9 @@ Details and measurements: [phase0-findings.md](phase0-findings.md).
      a lands-only game gives the exact opening/draw/play counts.
    - Still to do: per-deck AI profiles and Bo3 with sideboarding.
    - **Deck comparison (`compare`). ✅ Done** (§4.5). Objectives with bootstrap CIs, paired by seed.
-   - Next: an `optimize` loop of card swaps from a pool, built on `compare` and the card statistics.
+   - **Deck optimization (`optimize`). ✅ Done** (§4.6). Greedy swaps, raced and paired, with a confirmation.
+   - Possible next steps for optimization: holdout opponents used only in the confirmation; swaps that change the
+     land count; multi-card moves; running candidates of a stage side by side across machines.
    - Commander variants such as Brawl and Oathbreaker, plus house rules (free first mulligan).
 
 ## 11. Risks and caveats
